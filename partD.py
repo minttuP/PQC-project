@@ -53,8 +53,7 @@ def check_matrix(level: int) -> sp.csr_matrix:
         H[r, s] = 1
     return sp.csr_matrix(H)
 
-
-def logical_error_rateD(name: str, shots, error_rate: float, H):
+def decode_D1(name, shots, error_rate, H): 
     level = int("".join([ele for ele in name if ele.isdigit()])[1])
     num_qubits = 7 ** level
 
@@ -77,6 +76,17 @@ def logical_error_rateD(name: str, shots, error_rate: float, H):
         corrected = bits ^ correction
         # Logical operator = all-ones; initial logical state has parity 0.
         fails += int(corrected.sum() % 2)
+    
+    return fails
+
+
+def logical_error_rateD(name: str, shots, error_rate: float, H):
+    if "_D1" in name: 
+        fails = decode_D1(name, shots, error_rate, H)
+    elif "_D2" in name:
+        print(shots)
+        fails = sum([s == qsharp.Result.One for s in shots])
+        print(fails)
 
     num_shots = len(shots)
     p = fails / num_shots
@@ -98,11 +108,14 @@ def simulateD(qirs, ps, SHOTS):
     data = {name: [] for name in qirs}
     for name in qirs:
         print(name)
-        level = int("".join([ele for ele in name if ele.isdigit()])[1])
-        H = check_matrix(level)
-        # Sanity check: Z-type and X-type checks are identical, so they must commute.
-        assert not ((H @ H.T).toarray() % 2).any()
-        print("H formed")
+        if "_D1" in name: 
+            level = int("".join([ele for ele in name if ele.isdigit()])[1])
+            H = check_matrix(level)
+            # Sanity check: Z-type and X-type checks are identical, so they must commute.
+            assert not ((H @ H.T).toarray() % 2).any()
+            print("H formed")
+        else: 
+            H = None
 
         for p in ps:
             shots = qsharp.run(name, shots=SHOTS, noise=make_noise(p))

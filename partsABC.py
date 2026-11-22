@@ -1,4 +1,10 @@
 from pathlib import Path
+import numpy as np
+from qdk.simulation import NoiseConfig, run_qir
+from qdk import qsharp, TargetProfile
+from collections import Counter
+from pathlib import Path
+import matplotlib.pyplot as plt
 
 def generate_instructions(qirs): 
     txt = ""
@@ -63,12 +69,6 @@ operation rep{n}_C2() : (Result[], Result[]) {{
 }}
 """
 
-import numpy as np
-from qdk.simulation import NoiseConfig, run_qir
-from qdk import qsharp, TargetProfile
-from collections import Counter
-from pathlib import Path
-import matplotlib.pyplot as plt
 
 def generate_instructions(qirs): 
     txt = ""
