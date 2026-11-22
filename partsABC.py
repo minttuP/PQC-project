@@ -1,22 +1,11 @@
 from pathlib import Path
 import numpy as np
-from qdk.simulation import NoiseConfig, run_qir
+from qdk.simulation import run_qir
 from qdk import qsharp, TargetProfile
 from collections import Counter
 from pathlib import Path
 import matplotlib.pyplot as plt
-
-def generate_instructions(qirs): 
-    txt = ""
-    if any(code in name for code in ["_A", "_B", "_C2"] for name in qirs):
-        Path("instructions/rep_instruction.qs").read_text()
-    if any("_C2" in name for name in qirs):
-        for name in qirs:
-            if "_C2" in name:
-                n = int(name.split("_")[0].replace("rep", ""))
-                txt += "\n" + gen_decoder_C2(n) + gen_program_C2(n)
-    
-    return txt
+from general import make_noise, plot_data, save_data
 
 
 def gen_decoder_C2(n, iters=None, L=1):
@@ -73,7 +62,7 @@ operation rep{n}_C2() : (Result[], Result[]) {{
 def generate_instructions(qirs): 
     txt = ""
     if any(code in name for code in ["_A", "_B", "_C2"] for name in qirs):
-        Path("rep_instruction.qs").read_text()
+        txt += Path("rep_instruction.qs").read_text()
     if any("_C2" in name for name in qirs):
         for name in qirs:
             if "_C2" in name:
@@ -83,14 +72,6 @@ def generate_instructions(qirs):
     return txt
     
 
-def make_noise(p):
-    noise = NoiseConfig()
-    # Depolarizing on H, CZ and CX
-    for gate in (noise.h, noise.cz, noise.cx):
-        gate.set_depolarizing(p)
-    # Bit flip on the qubit after measure/reset
-    #noise.mresetz.x = p
-    return noise
 
 def meas_to_string(meas):
     s = ""
@@ -153,19 +134,8 @@ def simulate(qirs, ps, SHOTS, targetprofile):
                 data[name].append(logical_error_rate(name, shots))
         else: 
             raise ValueError('No match for profile')
+        save_data(name, ps, data[name])
     return data
-
-def plot_data(data, ps, ax):
-    xs = np.logspace(np.log10(ps.min()), np.log10(ps.max()), 50)
-    name = None
-    for name, rows in data.items():
-        ler = np.array([r[0] for r in rows]); err = np.array([r[1] for r in rows])
-        ax.errorbar(ps, ler, yerr=err, marker="o", capsize=3, label=name.replace("()", ""))
-
-    ax.set_xscale("log"); ax.set_yscale("log")
-    ax.set_xlabel("Physical error rate p"); ax.set_ylabel("Logical error rate")
-    #ax.set_title(name + " , bare-css/v1 protocol"); 
-    ax.legend(); ax.grid(True, which="both", alpha=0.3)
 
 def mainABC(qirs, shots, ps, ax, targetprofile):
     qsharp.init(target_profile=targetprofile)
@@ -178,3 +148,34 @@ def mainABC(qirs, shots, ps, ax, targetprofile):
 
 
 
+def histogramsABC(qirs, SHOTS, ps, ax, targetprofile):
+    qsharp.init(target_profile=targetprofile)
+    qsharp.eval(generate_instructions(qirs))
+    results = []
+    legends = []
+    bin_count = 0
+    
+    for name in qirs: 
+        print(name)
+        for p in ps:
+            qir = qsharp.compile(name + "()")
+            shots = run_qir(qir, shots=SHOTS, noise=make_noise(p), type="clifford")
+            bin_count = max(bin_count, len(shots[0][1])+1)
+            data = [sum([r == qsharp.Result.One for r in s[1]]) for s in shots]
+
+            #counts = np.bincount(data, minlength=bin_count)
+            #ax.bar(range(bin_count), counts)
+            results.append(data)
+            label = ""
+            if len(qirs)>1: label += name
+            if len(ps)>1: label += f", {p:.3e}"
+            legends.append(label)
+
+
+    #ax.set_xticks(range(bin_count))
+    bins = np.arange(-0.5, bin_count+0.5, 1)
+    ax.hist(results, bins)
+    ax.set_xticks(range(bin_count))
+    ax.set_xlabel("Number of flipped data qubits")
+    ax.set_ylabel("Count")
+    ax.legend(legends)
