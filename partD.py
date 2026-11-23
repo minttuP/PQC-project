@@ -18,6 +18,7 @@ from qdk import qsharp, TargetProfile
 from collections import Counter
 from pathlib import Path
 import matplotlib.pyplot as plt
+import time, json
 from partsABC import make_noise, plot_data, save_data
 
 # ---- must match ConcatenatedSteane.qs ---------------------------------------
@@ -66,25 +67,58 @@ def decode_D1(name, shots, error_rate, H):
         osd_order=min(7, num_qubits),
     )
 
-    fails = 0
+    fails = []
+    times = []
 
     for shot in shots: 
         bits = np.array([int(r == qsharp.Result.One) for r in shot], dtype=np.uint8)
 
         syndrome = (H @ bits) % 2                    # classical syndrome
+        t0 = time.perf_counter_ns()
         correction = decoder.decode(syndrome)        # BP-OSD
+        times.append(time.perf_counter_ns() - t0)
         corrected = bits ^ correction
         # Logical operator = all-ones; initial logical state has parity 0.
-        fails += int(corrected.sum() % 2)
+        fails.append(int(corrected.sum() % 2))
     
-    return fails
+    return fails, times
+
+def save_D1_times(name, error_rate, fail_array, times):
+    with open("times/" + name + ".json", "r") as f:
+        prev_dict = json.load(f)
+
+    # Update results: 
+    err_results = prev_dict.get(str(error_rate), [])
+
+    for i in range(len(fail_array)): 
+        err_results.append([fail_array[i], times[i]])
+    
+    prev_dict[str(error_rate)] = err_results
+
+    with open("times/" + name + ".json", "w") as f:
+        f.write(json.dumps(prev_dict, indent=4))
+
+def save_D2_times(name, ps, data, times):
+    with open("times/" + name + ".json", "r") as f:
+        prev_dict = json.load(f)
+
+    for i in range(len(ps)): 
+        # saves [fails, time, shots]
+        prev_dict[str(ps[i])] = prev_dict.get(str(ps[i]), []) + [[int(data[i][0]*data[i][2]), times[i], data[i][2]]]
+
+    with open("times/" + name + ".json", "w") as f:
+        f.write(json.dumps(prev_dict, indent=4))
+
 
 
 def logical_error_rateD(name: str, shots, error_rate: float, H):
     if "_D1" in name: 
-        fails = decode_D1(name, shots, error_rate, H)
+        fail_array, times = decode_D1(name, shots, error_rate, H)
+        fails = sum(fail_array)
+
+        save_D1_times(name, error_rate, fail_array, times)
+
     elif "_D2" in name:
-        print(shots)
         fails = sum([s == qsharp.Result.One for s in shots])
         print(fails)
 
@@ -109,11 +143,15 @@ def simulateD(qirs, ps, SHOTS):
             print("H formed")
         else: 
             H = None
-
+        times = []
         for p in ps:
+            t0 = time.perf_counter_ns()
             shots = qsharp.run(name, shots=SHOTS, noise=make_noise(p))
+            times.append(time.perf_counter_ns() - t0)
             #print(Counter(str(r) for r in shots))
             data[name].append(logical_error_rateD(name, shots, p, H)) 
+        if "_D2" in name: 
+            save_D2_times(name, ps, data[name], times)
         save_data(name, ps, data[name])
     return data
 
