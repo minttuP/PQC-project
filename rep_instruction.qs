@@ -26,6 +26,9 @@ operation addNoise(data: Qubit[], n: Int, k: Int) : Unit {
             H(data[i]); H(data[i]); 
         }
     }
+    //X(data[2]); 
+    //X(data[4]); 
+    //X(data[6]);
 }
 
 operation apply_syndrome(data: Qubit[], anc: Qubit[], n: Int) : Unit {
@@ -68,6 +71,21 @@ operation RepetitionCodeB(n : Int, k: Int) : (Result[], Result[]) {
     apply_syndrome(data, anc, n);
     let syndrome = MResetEachZ(anc);
     correct_lookuptable(data, syndrome, n);
+    // Measure in Z basis
+    let results = MResetEachZ(data);
+    (syndrome, results)
+}
+
+operation RepetitionCodeB_ref(n : Int, k: Int) : (Result[], Result[]) {
+    // Initialize
+    use data = Qubit[n];       // initialised to |0>
+    use anc = Qubit[n - 1];
+    for i in 1..n - 1 {CNOT(data[0], data[i]);} // Entangle qubits
+
+    addNoise(data, n, k);
+
+    apply_syndrome(data, anc, n);
+    let syndrome = MResetEachZ(anc);
     // Measure in Z basis
     let results = MResetEachZ(data);
     (syndrome, results)
@@ -198,6 +216,10 @@ operation rep7_A() : (Result[], Result[]) { RepetitionCodeA(7, 32) }
 operation rep3_B() : (Result[], Result[]) { RepetitionCodeB(3, 32) }
 operation rep5_B() : (Result[], Result[]) { RepetitionCodeB(5, 32) }
 operation rep7_B() : (Result[], Result[]) { RepetitionCodeB(7, 32) }
+
+operation rep3_B_ref() : (Result[], Result[]) { RepetitionCodeB_ref(3, 32) }
+operation rep5_B_ref() : (Result[], Result[]) { RepetitionCodeB_ref(5, 32) }
+operation rep7_B_ref() : (Result[], Result[]) { RepetitionCodeB_ref(7, 32) }
 
 operation rep3_C1(p: Double) : (Result[], Result[]) { RepetitionCodeC1(3, 32, p) }
 operation rep5_C1(p: Double) : (Result[], Result[]) { RepetitionCodeC1(5, 32, p) }

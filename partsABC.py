@@ -42,11 +42,7 @@ operation rep{n}_C2() : (Result[], Result[]) {{
     for i in 1..{n-1} {{ CNOT(data[0], data[i]); }}
 
     // Add noise
-    for i in 0..{n-1} {{
-        for k in 0..32 {{
-            H(data[i]); H(data[i]); 
-        }}
-    }}
+    addNoise(data, {n}, 32);
 
     for i in 0..{n-2} {{
         CNOT(data[i], anc[i]);
@@ -54,6 +50,22 @@ operation rep{n}_C2() : (Result[], Result[]) {{
     }}
     let syndrome = MResetEachZ(anc);
     Decode{n}(data, syndrome);
+    return (syndrome, MResetEachZ(data));
+}}
+
+operation rep{n}_C2_ref() : (Result[], Result[]) {{
+    use data = Qubit[{n}];
+    use anc = Qubit[{n-1}];
+    for i in 1..{n-1} {{ CNOT(data[0], data[i]); }}
+
+    // Add noise
+    addNoise(data, {n}, 32);
+
+    for i in 0..{n-2} {{
+        CNOT(data[i], anc[i]);
+        CNOT(data[i+1], anc[i]);
+    }}
+    let syndrome = MResetEachZ(anc);
     return (syndrome, MResetEachZ(data));
 }}
 """
@@ -179,3 +191,39 @@ def histogramsABC(qirs, SHOTS, ps, ax, targetprofile):
     ax.set_xlabel("Number of flipped data qubits")
     ax.set_ylabel("Count")
     ax.legend(legends)
+
+import time
+import json
+
+def save_times(name, results, definition): 
+    with open("times/" + name + ".json", "r") as f:
+        prev_dict = json.load(f)
+
+    # Update results: 
+    prev_dict[definition] = prev_dict.get(definition, []) + results
+
+    with open("times/" + name + ".json", "w") as f:
+        f.write(json.dumps(prev_dict, indent=4))
+
+
+def get_timesABC(qirs, blocks, definition, ps = [0]):
+    
+    qsharp.init(target_profile=TargetProfile.Adaptive_RI)
+    qsharp.eval(generate_instructions(qirs))
+
+    for name in qirs: 
+        print(name)
+        qir = qsharp.compile(name + "()")
+
+        results = [] # [(p, fails, shots, t)]
+        # Time corresponds to one run_qir call. (nanoseconds?)
+        for p in ps: 
+            for shots_per_block in blocks:
+                # Get time for the shots
+                t0 = time.perf_counter_ns()
+                shots = run_qir(qir, shots=shots_per_block, noise=make_noise(p), type="clifford")
+                t = time.perf_counter_ns() - t0
+                fails = get_fails(name, shots)
+                results.append((p, fails, shots_per_block, t))
+        save_times(name, results, definition)
+        
