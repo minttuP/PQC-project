@@ -26,8 +26,12 @@ operation addNoise(data: Qubit[], n: Int, k: Int) : Unit {
             H(data[i]); H(data[i]); 
         }
     }
+    //X(data[0]);
+    //X(data[1]);
     //X(data[2]); 
+    //X(data[3]);
     //X(data[4]); 
+    //X(data[5]);
     //X(data[6]);
 }
 

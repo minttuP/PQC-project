@@ -221,3 +221,16 @@ operation steane_D2(level : Int) : Result {
     ResetAll(qs);
     r
 }
+
+operation steane_D2_ref(level : Int) : Result {
+    let n = 7^level;
+    use qs = Qubit[n];
+
+    EncodeConcatenatedSteane(qs, level);
+
+    addNoise(qs, n, 32);
+    // Logical measurement: Z-bar = Z on all qubits, X-bar = X on all qubits.
+    let r = { MeasureZParity(qs) };
+    ResetAll(qs);
+    r
+}

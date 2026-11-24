@@ -25,6 +25,125 @@ from partsABC import make_noise, plot_data, save_data
 PERM = [1, 2, 0, 3, 4, 5, 6]                       # outer qubit j -> sub-block
 STEANE_ROWS = [[0, 2, 4, 6], [1, 2, 5, 6], [3, 4, 5, 6]]
 
+def plot_times_D1(name, ax, settings=["everything"]): 
+    """
+    Settings: what things to plot
+    - everything: plot everything available for the dataset
+    - all: both failed and correct
+    - fail: times for only failed shots
+    - correct: times for only correct shots
+    """
+    with open("times/" + name + ".json", "r") as f:
+        data = json.load(f)
+    keys = data.keys()
+
+    failed_times = []; failed_ps = []
+    correct_times = []; correct_ps = []
+    all_times = []; ps = []
+
+    for error_rate in keys: 
+        # Calculate the average time it took to decode failed shots, correct shots and all shots for this error rate. 
+        fail_sum = 0; fail_count = 0
+        correct_sum = 0; correct_count = 0
+        for failed, time in data[error_rate]:
+            if failed: 
+                fail_sum += time
+                fail_count += 1
+            else: 
+                correct_sum += time
+                correct_count += 1
+
+        # Log obtained times
+        if fail_count: failed_times.append(fail_sum / fail_count); failed_ps.append(float(error_rate))
+        if correct_count: correct_times.append(correct_sum / correct_count); correct_ps.append(float(error_rate))
+        all_times.append((fail_sum + correct_sum) / len(data[error_rate]))
+        ps.append(float(error_rate))
+
+    # Plot obtained times
+    if "all" in settings or "everything" in settings: 
+        ax.plot(ps, all_times, label=name + ": all")
+    if "fail" in settings or "everything" in settings: 
+        ax.plot(failed_ps, failed_times, label=name + ": failed")
+    if "correct" in settings or "everything" in settings: 
+        ax.plot(correct_ps, correct_times, label=name + ": correct")
+
+    ax.set_ylabel("time (ns)")
+    ax.set_xlabel("physical error rate")
+    ax.set_xscale("log")
+    ax.legend()
+
+def group(data): 
+    # Group data by the number of shots
+    fail_counts = dict()
+    times = dict()
+    for fails, time, shots in data: 
+        fail_counts[shots] = fail_counts.get(shots, []) + [fails]
+        times[shots] = times.get(shots, []) + [time]
+
+    return fail_counts, times
+
+def fit_lines(grouped_data, settings): 
+    result = dict()
+    for error_rate, value in grouped_data.items():
+        times = value[1]
+
+        SHOTS = list(times.keys())
+        avg_times = np.asarray([sum(timelist) / len(timelist) for key, timelist in times.items()])
+
+        print(SHOTS)
+        print(avg_times)
+        intercept, slope = np.polynomial.polynomial.polyfit(SHOTS, avg_times, 1)
+        if "slopes" in settings:
+            fig, ax = plt.subplots()
+            ax.plot(SHOTS, avg_times, 'x')
+            ax.plot(SHOTS, np.array(SHOTS)*slope + intercept , '--')
+
+        result[error_rate] = [slope, intercept]
+
+
+    # return dictionary of slopes and intercepts: 
+    return result
+
+
+def plot_times_D2(name, ax, settings=["everything"]): 
+    """
+    settings: 
+    - slopes: plot shots, time graph for all error rates. 
+    """
+    # data[error_rate][i] contains (fail_count, time, shots) from one run_qir call
+    with open("times/" + name + ".json", "r") as f:
+        data = json.load(f)
+    
+    ref_file_name = name.split("(")[0] + "_ref(" + name.split("(")[1]
+    with open("times/"+ ref_file_name + ".json", "r") as f: 
+        ref_data = json.load(f)
+
+    # Group results by the number of shots
+    grouped = {key: group(value) for key, value in data.items()} # {error_rate: ({shots: fails}, {shots: times})}
+    grouped_ref = {key: group(value) for key, value in ref_data.items()}
+    # Calculate slope and intercept for all error rates
+    # slope = time / shot, intercept = initialization time
+    fitted_results = fit_lines(grouped, settings) # {error_rate: [slope, intercept]}
+    fitted_results_ref = fit_lines(grouped_ref, settings)
+
+    # Calculate time for decoding
+    time_per_shot = []
+    time_per_decoding = []
+    time_per_ref_shot = []
+    ps = []
+    for key, value in fitted_results.items():
+        if fitted_results_ref.get(key, None):
+            time_per_shot.append((value[0])*1e-9)
+            time_per_decoding.append((value[0] - fitted_results_ref[key][0]) *1e-9)
+            time_per_ref_shot.append(fitted_results_ref[key][0]*1e-9)
+            ps.append(float(key))
+    ax.plot(ps, time_per_shot, label = name + ": shot")
+    ax.plot(ps, time_per_decoding, label = name + ": decoding")
+    ax.set_xlabel("physical error rate")
+    ax.set_xscale("log")
+    ax.set_ylabel("time (s)")
+    ax.legend()
+
 
 def check_supports(level: int):
     """Stabilizer supports (same pattern for X and Z) of the level-`level` code."""
@@ -91,6 +210,7 @@ def save_D1_times(name, error_rate, fail_array, times):
     err_results = prev_dict.get(str(error_rate), [])
 
     for i in range(len(fail_array)): 
+        # Saves 1 for fails if the shot failed, zero if it succeeded
         err_results.append([fail_array[i], times[i]])
     
     prev_dict[str(error_rate)] = err_results
@@ -145,17 +265,18 @@ def simulateD(qirs, ps, SHOTS):
             H = None
         times = []
         for p in ps:
+            print("running QIR")
             t0 = time.perf_counter_ns()
             shots = qsharp.run(name, shots=SHOTS, noise=make_noise(p))
             times.append(time.perf_counter_ns() - t0)
+            print("logical error rate")
             #print(Counter(str(r) for r in shots))
             data[name].append(logical_error_rateD(name, shots, p, H)) 
+            print("logical error rate appended")
         if "_D2" in name: 
             save_D2_times(name, ps, data[name], times)
         save_data(name, ps, data[name])
     return data
-
-
 
 
 def mainD(qirs, shots, ps, ax, targetprofile):

@@ -226,4 +226,78 @@ def get_timesABC(qirs, blocks, definition, ps = [0]):
                 fails = get_fails(name, shots)
                 results.append((p, fails, shots_per_block, t))
         save_times(name, results, definition)
-        
+
+
+def group(data): 
+    # {N_bit_errors: {shots: times}}
+    # Group data by the number of shots
+    result = dict()
+    for key, value in data.items():
+        times = result.get(key.count('X'), dict())
+        for p, fails, shots, time in value: 
+            times[shots] = times.get(shots, []) + [time]
+
+        result[key.count('X')] = times
+
+    return result
+
+def fit_lines(grouped_data, settings): 
+    result = dict()
+    for key, times in grouped_data.items():
+        SHOTS = list(times.keys())
+        avg_times = np.asarray([sum(timelist) / len(timelist) for key, timelist in times.items()])
+
+        intercept, slope = np.polynomial.polynomial.polyfit(SHOTS, avg_times, 1)
+        if "slopes" in settings:
+            fig, ax = plt.subplots()
+            ax.plot(SHOTS, avg_times, 'x')
+            ax.plot(SHOTS, np.array(SHOTS)*slope + intercept , '--')
+
+        result[key] = [slope, intercept]
+
+
+    # return dictionary of slopes and intercepts: 
+    return result
+
+
+def plot_times_ABC(name, ax, settings=["everything"]): 
+    """
+    settings: 
+    - slopes: plot shots, time graph for all error rates. 
+    """
+    # data[error_rate][i] contains (fail_count, time, shots) from one run_qir call
+    with open("times/" + name + ".json", "r") as f:
+        data = json.load(f)
+
+    try: 
+        with open("times/"+ name+ "_ref.json", "r") as f: 
+            ref_data = json.load(f)
+    except:
+        ref_data = {}
+
+    # Group results by the number of shots
+    grouped = group(data) # {N_bit_errors: {shots: times}}
+    grouped_ref = group(ref_data)
+    # Calculate slope and intercept for all datasets
+    # slope = time / shot, intercept = initialization time
+    fitted_results = fit_lines(grouped, settings) # {key: [slope, intercept]}
+    fitted_results_ref = fit_lines(grouped_ref, settings)
+
+    # Calculate time for decoding
+    time_per_shot = []
+    time_per_decoding = []
+    time_per_ref_shot = []
+    labels_ref = []
+    labels = []
+    for key, value in fitted_results.items():
+        time_per_shot.append((value[0])*1e-9)
+        labels.append(key)
+        if fitted_results_ref.get(key, None):
+            time_per_decoding.append((value[0] - fitted_results_ref[key][0]) *1e-9)
+            time_per_ref_shot.append(fitted_results_ref[key][0]*1e-9)
+            labels_ref.append(key)
+    ax.plot(labels, time_per_shot, label = name + ": shot")
+    ax.plot(labels_ref, time_per_decoding, label = name + ": decoding")
+    ax.set_xlabel("Number of bit flip errors")
+    ax.set_ylabel("time (s)")
+    ax.legend()
