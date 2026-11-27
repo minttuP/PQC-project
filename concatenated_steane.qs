@@ -95,7 +95,8 @@ operation steane_D1(level : Int) : Result[] {
     return MResetEachZ(qs);
 }
 
-
+operation steaneD1_1(): Result[] {steane_D1(1)}
+operation steaneD1_2(): Result[] {steane_D1(2)}
 
 import Std.Convert.ResultArrayAsInt;
 import Std.Measurement.MResetZ;
@@ -186,7 +187,7 @@ operation CorrectSteaneLevel(qs : Qubit[], m : Int) : Unit {
     for j in 0..6 {
         if SyndromeEquals(xSyn, j + 1) {          // syndrome j+1  <=>  outer qubit j faulty
             let b = perm[j];                      // static index
-            ApplyToEach(X, qs[b * m..(b + 1) * m - 1]);
+            ApplyToEach(Z, qs[b * m..(b + 1) * m - 1]);
         }
     }
 }
@@ -212,7 +213,7 @@ operation steane_D2(level : Int) : Result {
 
     EncodeConcatenatedSteane(qs, level);
 
-    addNoise(qs, n, 32);
+    addNoise(qs, n, 500);
 
     CorrectConcatenatedSteane(qs, level);
 
