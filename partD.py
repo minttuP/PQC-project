@@ -46,6 +46,7 @@ def plot_times_D1(name, ax, settings=["everything"]):
         fail_sum = 0; fail_count = 0
         correct_sum = 0; correct_count = 0
         for failed, time in data[error_rate]:
+            time = time *1e-6
             if failed: 
                 fail_sum += time
                 fail_count += 1
@@ -67,7 +68,7 @@ def plot_times_D1(name, ax, settings=["everything"]):
     if "correct" in settings or "everything" in settings: 
         ax.plot(correct_ps, correct_times, label=name + ": correct")
 
-    ax.set_ylabel("time (ns)")
+    ax.set_ylabel("time (ms)")
     ax.set_xlabel("physical error rate")
     ax.set_xscale("log")
     ax.legend()
@@ -97,6 +98,7 @@ def fit_lines(grouped_data, settings):
             fig, ax = plt.subplots()
             ax.plot(SHOTS, avg_times, 'x')
             ax.plot(SHOTS, np.array(SHOTS)*slope + intercept , '--')
+            ax.set_title(str(error_rate))
 
         result[error_rate] = [slope, intercept]
 
@@ -133,15 +135,15 @@ def plot_times_D2(name, ax, settings=["everything"]):
     ps = []
     for key, value in fitted_results.items():
         if fitted_results_ref.get(key, None):
-            time_per_shot.append((value[0])*1e-9)
-            time_per_decoding.append((value[0] - fitted_results_ref[key][0]) *1e-9)
-            time_per_ref_shot.append(fitted_results_ref[key][0]*1e-9)
+            time_per_shot.append((value[0])*1e-6)
+            time_per_decoding.append((value[0] - fitted_results_ref[key][0]) *1e-6)
+            time_per_ref_shot.append(fitted_results_ref[key][0]*1e-6)
             ps.append(float(key))
     ax.plot(ps, time_per_shot, label = name + ": shot")
     ax.plot(ps, time_per_decoding, label = name + ": decoding")
     ax.set_xlabel("physical error rate")
     ax.set_xscale("log")
-    ax.set_ylabel("time (s)")
+    ax.set_ylabel("time (ms)")
     ax.legend()
 
 
@@ -267,12 +269,10 @@ def simulateD(qirs, ps, SHOTS):
         for p in ps:
             print("running QIR")
             t0 = time.perf_counter_ns()
-            shots = qsharp.run(name, shots=SHOTS, noise=make_noise(p))
+            shots = qsharp.run(name, shots=SHOTS, noise=make_noise(p), type="clifford")
             times.append(time.perf_counter_ns() - t0)
-            print("logical error rate")
             #print(Counter(str(r) for r in shots))
             data[name].append(logical_error_rateD(name, shots, p, H)) 
-            print("logical error rate appended")
         if "_D2" in name: 
             save_D2_times(name, ps, data[name], times)
         save_data(name, ps, data[name])
