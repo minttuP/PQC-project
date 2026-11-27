@@ -28,9 +28,9 @@ operation addNoise(data: Qubit[], n: Int, k: Int) : Unit {
     }
     //X(data[0]);
     //X(data[1]);
-    //X(data[2]); 
+    //X(data[2]);
     //X(data[3]);
-    //X(data[4]); 
+    //X(data[4]);
     //X(data[5]);
     //X(data[6]);
 }
@@ -49,19 +49,23 @@ operation correct_lookuptable(data: Qubit[], syndrome: Result[], n: Int) : Unit 
     mutable e = [false, size = n];
     mutable weight = 0;
     for i in 0..n - 2 {
+        // If s[i] disagrees with the meant value of q[i], flip the value of the next qubit
         let next = e[i] != (syndrome[i] == One);
         set e w/= i + 1 <- next;
+        // If value was flipped to one, update weight. Tells whether the logical value is 0 or 1
         if next {
             set weight += 1;
         }
     }
-
+    // If over half of the qubits flagged, flip qubits having false
+    // If less than half flagged, flip qubits having true
     let val = (weight > n / 2);
     for i in 0..n - 1 {
         if e[i] != val {
             X(data[i]);
         }
     }
+    // Resulting data should contain only zeros or ones. 
 }
 
 operation RepetitionCodeB(n : Int, k: Int) : (Result[], Result[]) {
@@ -75,6 +79,29 @@ operation RepetitionCodeB(n : Int, k: Int) : (Result[], Result[]) {
     apply_syndrome(data, anc, n);
     let syndrome = MResetEachZ(anc);
     correct_lookuptable(data, syndrome, n);
+    // Measure in Z basis
+    let results = MResetEachZ(data);
+    (syndrome, results)
+}
+
+operation RepetitionCodeB_Nrounds(n : Int, noise: Int, rounds: Int) : (Result[], Result[]) {
+    // Initialize
+    use data = Qubit[n];       // initialised to |0>
+    use anc = Qubit[n - 1];
+    for i in 1..n - 1 {CNOT(data[0], data[i]);} // Entangle qubits
+
+    if rounds == 0 {
+        addNoise(data, n, noise);
+    } else {
+        let k = noise / rounds;
+        for i in 0..rounds {
+            addNoise(data, n, k);
+            apply_syndrome(data, anc, n);
+            let syndrome = MResetEachZ(anc);
+            correct_lookuptable(data, syndrome, n);
+        }
+    }
+    let syndrome = MResetEachZ(anc);
     // Measure in Z basis
     let results = MResetEachZ(data);
     (syndrome, results)
@@ -228,3 +255,9 @@ operation rep7_B_ref() : (Result[], Result[]) { RepetitionCodeB_ref(7, 32) }
 operation rep3_C1(p: Double) : (Result[], Result[]) { RepetitionCodeC1(3, 32, p) }
 operation rep5_C1(p: Double) : (Result[], Result[]) { RepetitionCodeC1(5, 32, p) }
 operation rep7_C1(p: Double) : (Result[], Result[]) { RepetitionCodeC1(7, 32, p) }
+
+operation rep7_B_1rounds(): (Result[], Result[]) {RepetitionCodeB_Nrounds(7, 120, 1)}
+operation rep7_B_3rounds(): (Result[], Result[]) {RepetitionCodeB_Nrounds(7, 120, 3)}
+operation rep7_B_5rounds(): (Result[], Result[]) {RepetitionCodeB_Nrounds(7, 120, 5)}
+operation rep7_B_0rounds(): (Result[], Result[]) {RepetitionCodeB_Nrounds(7, 120, 0)}
+operation rep7_B_2rounds(): (Result[], Result[]) {RepetitionCodeB_Nrounds(7, 120, 2)}

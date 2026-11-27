@@ -68,6 +68,39 @@ operation rep{n}_C2_ref() : (Result[], Result[]) {{
     let syndrome = MResetEachZ(anc);
     return (syndrome, MResetEachZ(data));
 }}
+
+
+operation RepetitionCodeC2_Nrounds(n : Int, noise: Int, rounds: Int) : (Result[], Result[]) {{
+    // Initialize
+    use data = Qubit[n];       // initialised to |0>
+    use anc = Qubit[n - 1];
+    for i in 1..n - 1 {{CNOT(data[0], data[i]);}} // Entangle qubits
+
+    if rounds == 0 {{
+        addNoise(data, n, noise);
+    }} else {{
+        let k = noise / rounds;
+        for i in 0..rounds {{
+            addNoise(data, {n}, k);
+
+            for i in 0..{n-2} {{
+                CNOT(data[i], anc[i]);
+                CNOT(data[i+1], anc[i]);
+            }}
+            let syndrome = MResetEachZ(anc);
+            Decode{n}(data, syndrome);
+        }}
+    }}
+    let syndrome = MResetEachZ(anc);
+    // Measure in Z basis
+    let results = MResetEachZ(data);
+    (syndrome, results)
+}}
+
+operation rep7_C2_0rounds(): (Result[], Result[]) {{RepetitionCodeC2_Nrounds(7, 120, 0)}}
+operation rep7_C2_1rounds(): (Result[], Result[]) {{RepetitionCodeC2_Nrounds(7, 120, 1)}}
+operation rep7_C2_2rounds(): (Result[], Result[]) {{RepetitionCodeC2_Nrounds(7, 120, 2)}}
+operation rep7_C2_3rounds(): (Result[], Result[]) {{RepetitionCodeC2_Nrounds(7, 120, 3)}}
 """
 
 
@@ -252,6 +285,7 @@ def fit_lines(grouped_data, settings):
             fig, ax = plt.subplots()
             ax.plot(SHOTS, avg_times, 'x')
             ax.plot(SHOTS, np.array(SHOTS)*slope + intercept , '--')
+            ax.set_title(key)
 
         result[key] = [slope, intercept]
 
@@ -301,3 +335,65 @@ def plot_times_ABC(name, ax, settings=["everything"]):
     ax.set_xlabel("Number of bit flip errors")
     ax.set_ylabel("time (s)")
     ax.legend()
+
+
+def plot_times_ABC_ungrouped(name, color,shape, ax_all=None, ax_sub=None):
+    """
+    settings: 
+    - slopes: plot shots, time graph for all error rates. 
+    """
+    # data[error_rate][i] contains (fail_count, time, shots) from one run_qir call
+    with open("times/" + name + ".json", "r") as f:
+        data = json.load(f)
+
+    try: 
+        with open("times/"+ name+ "_ref.json", "r") as f: 
+            ref_data = json.load(f)
+    except:
+        ref_data = {}
+
+    # Group results by the number of shots
+    times =  dict()
+    for key, value in data.items():
+        for p, fails, shots, time in value: 
+            times[int(shots)] = times.get(int(shots), []) + [int(time)*1e-9]
+
+    times_ref =  dict()
+    for key, value in ref_data.items():
+        for p, fails, shots, time in value: 
+            times_ref[shots] = times.get(shots, []) + [int(time)*1e-9]
+
+    SHOTS, SHOTS_ref = [], []
+    avg_times, avg_times_ref, avg_times_sub = [], [], []
+    for shot_count, timelist in times.items():
+        avg_time = sum(timelist) / len(timelist)
+        SHOTS.append(shot_count); avg_times.append(avg_time)
+        if "_B" in name or "_C2" in name: 
+            if shot_count in times_ref.keys():
+                avg_time_ref = sum(times_ref[shot_count]) / len(times_ref[shot_count])
+                SHOTS_ref.append(shot_count); avg_times_ref.append(avg_time_ref)
+                avg_times_sub.append(avg_time - avg_time_ref)
+
+    # Calculate slope and intercept for all datasets
+    # slope = time / shot, intercept = initialization time
+    intercept, slope = np.polynomial.polynomial.polyfit(SHOTS, avg_times, 1)
+    result = [(intercept, slope)]
+    if "_B" in name or "_C2" in name: 
+        intercept_sub, slope_sub = np.polynomial.polynomial.polyfit(SHOTS_ref, avg_times_sub, 1)
+        result.append((intercept_sub, slope_sub))
+
+    # Plot data
+    SHOTS = np.asarray(SHOTS)
+    ax_all.plot(SHOTS, avg_times, shape, color=color, label = name)
+    ax_all.plot(SHOTS, slope*SHOTS+intercept, '--', color=color)
+    ax_all.set_xlabel("Number of shots")
+    ax_all.set_ylabel("Time(s)")
+    if ax_sub: 
+        ax_sub.plot(SHOTS_ref, avg_times_sub, shape, color=color, label = name)
+        ax_sub.plot(SHOTS, slope_sub*SHOTS+intercept_sub, '--', color=color)
+        ax_sub.set_xlabel("Number of shots")
+        ax_sub.set_ylabel("Time(s)")
+        print(name, sum(avg_times_sub) / len(avg_times_sub) * 1000, " ms")
+    ax_all.legend()
+
+    return result
